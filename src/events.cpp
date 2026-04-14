@@ -1,3 +1,5 @@
+#include <sstream>
+
 #include <negentropy.h>
 
 #include "events.h"
@@ -143,16 +145,21 @@ void parseAndVerifyEvent(const tao::json::value &origJson, secp256k1_context *se
     if (verifyTime) verifyEventTimestamp(packed);
     if (verifyMsg) verifyNostrEvent(secpCtx, packed, origJson);
 
-    // Build new object to remove unknown top-level fields from json
-    jsonStr = tao::json::to_string(tao::json::value({
-        { "content", &origJson.at("content") },
-        { "created_at", &origJson.at("created_at") },
-        { "id", &origJson.at("id") },
-        { "kind", &origJson.at("kind") },
-        { "pubkey", &origJson.at("pubkey") },
-        { "sig", &origJson.at("sig") },
-        { "tags", &origJson.at("tags") },
-    }));
+    // Build JSON string directly to strip unknown top-level fields.
+    // Avoids constructing an intermediate tao::json::value map on every
+    // ingested event, which was measurable overhead on the hot path.
+    {
+        std::ostringstream oss;
+        oss << "{\"content\":";        tao::json::to_stream(oss, origJson.at("content"));
+        oss << ",\"created_at\":";     tao::json::to_stream(oss, origJson.at("created_at"));
+        oss << ",\"id\":";             tao::json::to_stream(oss, origJson.at("id"));
+        oss << ",\"kind\":";           tao::json::to_stream(oss, origJson.at("kind"));
+        oss << ",\"pubkey\":";         tao::json::to_stream(oss, origJson.at("pubkey"));
+        oss << ",\"sig\":";            tao::json::to_stream(oss, origJson.at("sig"));
+        oss << ",\"tags\":";           tao::json::to_stream(oss, origJson.at("tags"));
+        oss << "}";
+        jsonStr = std::move(oss).str();
+    }
 
     if (verifyMsg) verifyNostrEventJsonSize(jsonStr);
 }
